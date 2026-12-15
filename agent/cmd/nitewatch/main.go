@@ -269,6 +269,16 @@ func run(replayPath string, serve, open bool, dbPath string, opts collector.Opti
 			srv = srv.WithToken(tok)
 			log.Printf("api: token required; for scripts, stored at %s (readable from an elevated prompt)", tok.Path())
 		}
+		// Bind before announcing anything: if the port is taken (a second
+		// instance, or another program), the link below would lead to that
+		// other process, so this is fatal rather than a log line.
+		ln, err := srv.Listen()
+		if err != nil {
+			return fmt.Errorf("cannot start the dashboard on %s: %w\n"+
+				"NiteWatch may already be running, or another program is using that port. "+
+				"Close it and try again", srv.Addr(), err)
+		}
+		defer ln.Close()
 		// The link carries the token in its fragment, which the browser never
 		// sends to the server. It goes to the console only — never to the log
 		// file, which sits in a folder other programs can read.
@@ -276,7 +286,7 @@ func run(replayPath string, serve, open bool, dbPath string, opts collector.Opti
 		log.Printf("dashboard: http://%s (open it with the link printed to the console)", srv.Addr())
 		fmt.Fprintf(os.Stderr, "\nOpen the dashboard: %s\n\n", link)
 		go func() {
-			if err := srv.ListenAndServe(); err != nil {
+			if err := srv.Serve(ln); err != nil {
 				log.Printf("server stopped: %v", err)
 			}
 		}()

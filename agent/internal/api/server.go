@@ -258,14 +258,19 @@ func requireLocalHost(next http.Handler) http.Handler {
 	})
 }
 
-// ListenAndServe binds the loopback address and serves until error.
-func (s *Server) ListenAndServe() error {
+// Listen binds the loopback address now, so a caller can learn that the port
+// is taken before announcing a dashboard that would belong to someone else.
+func (s *Server) Listen() (net.Listener, error) {
+	return net.Listen("tcp", s.addr)
+}
+
+// Serve serves on ln until error.
+func (s *Server) Serve(ln net.Listener) error {
 	srv := &http.Server{
-		Addr:              s.addr,
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	return srv.ListenAndServe()
+	return srv.Serve(ln)
 }
 
 // handleSummary reports whole-ledger totals, so the dashboard's stat tiles can
