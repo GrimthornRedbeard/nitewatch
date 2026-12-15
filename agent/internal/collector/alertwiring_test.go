@@ -269,3 +269,47 @@ func TestServiceHostFirstContactUsesRecordedImageLabel(t *testing.T) {
 		t.Fatalf("second connection from the same service host to the same destination was judged a first contact; ledger rows: %+v", rows)
 	}
 }
+
+// Review finding: allowing one persistence entry must not silence a different
+// payload run through the same launcher in the same location.
+func TestAlwaysAllowPersistenceDoesNotCoverOtherPayloadSameLauncher(t *testing.T) {
+	led := openLedger(t)
+	c := NewWithOptions(nil, led, Options{Detect: engineWithFeed(t, "")})
+
+	change := func(name, args string) autostart.Change {
+		return autostart.Change{Entry: autostart.Entry{
+			Kind:     autostart.KindRunKey,
+			Location: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`,
+			Name:     name,
+			Target:   `C:\Users\k\AppData\Local\Temp\rundll32.exe ` + args,
+		}}
+	}
+	countPersist := func() (n int, all []ledger.Alert) {
+		all, err := led.RecentAlerts(50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range all {
+			if strings.HasPrefix(a.RuleID, "persist-") {
+				n++
+			}
+		}
+		return n, all
+	}
+
+	c.reportAutostart(change("A", `C:\Users\k\AppData\a.dll,Run`))
+	n, all := countPersist()
+	if n == 0 {
+		t.Fatal("precondition: expected a persistence alert for entry A")
+	}
+	for _, a := range all {
+		if strings.HasPrefix(a.RuleID, "persist-") {
+			allowViaAPI(t, led, c, a.ID)
+		}
+	}
+
+	c.reportAutostart(change("B", `C:\Users\k\AppData\b.dll,Run`))
+	if n2, _ := countPersist(); n2 <= n {
+		t.Fatalf("allowing entry A silenced entry B (different payload, same launcher): %d -> %d persistence alerts", n, n2)
+	}
+}
