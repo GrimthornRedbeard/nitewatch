@@ -285,8 +285,18 @@ func (c *Collector) ingest(e event.NormalizedEvent) {
 		domain = c.resolver.Lookup(peerIP)
 	}
 
+	// Resolve the acting image once. raw is the executable path; display adds
+	// the hosted service names. Everything below uses one or the other so the
+	// first-contact check, the ledger row, the suppressor and the allow key
+	// cannot disagree about who the program is.
+	raw := c.imageFor(e)
+	display := raw
+	if svcs := c.serviceNames[e.PID]; len(svcs) > 0 {
+		display = labelWithServices(raw, svcs)
+	}
+
 	c.lastID = id
-	c.firstContact = c.ledger.IsNewDestination(imageFor(e, c), domainOrIP(domain, peerIP))
+	c.firstContact = c.ledger.IsNewDestination(display, domainOrIP(domain, peerIP))
 
 	var info recon.Info
 	if c.opts.Recon != nil && cfg.Recon {
@@ -312,25 +322,13 @@ func (c *Collector) ingest(e event.NormalizedEvent) {
 		}
 	}
 
-	image := e.Image
-	if image == "" {
-		image = c.window.Current().ImageFor(e.PID)
-	}
-	if image == "" {
-		image = c.lookupImage(e.PID)
-	}
-
 	// svchost hosting is the single most common "what IS this?" question on a
 	// Windows machine: every copy is the same binary spawned by services.exe,
-	// so the service it hosts is the only identity that means anything.
-	if svcs := c.serviceNames[e.PID]; len(svcs) > 0 {
-		image = labelWithServices(image, svcs)
-	}
-
+	// so the service it hosts (display) is the only identity that means anything.
 	conn := ledger.Connection{
 		Time:       e.Time,
 		PID:        e.PID,
-		Image:      image,
+		Image:      display,
 		RemoteIP:   peerIP,
 		RemotePort: peerPort,
 		Proto:      e.Proto,
@@ -356,14 +354,14 @@ func (c *Collector) ingest(e event.NormalizedEvent) {
 	}
 
 	if c.opts.Detect != nil && !selfEvent {
-		c.runDetections(e, conn, info, domain)
+		c.runDetections(e, conn, info, domain, raw)
 	}
 }
 
 // runDetections evaluates rules against a just-recorded connection and persists
 // any alerts. Detection never blocks or fails ingestion: a rule engine problem
 // must not cost us the flight recorder.
-func (c *Collector) runDetections(e event.NormalizedEvent, conn ledger.Connection, info recon.Info, domain string) {
+func (c *Collector) runDetections(e event.NormalizedEvent, conn ledger.Connection, info recon.Info, domain, rawImage string) {
 	// The connection row is the alert's anchor, so resolve its id first.
 	id, err := c.ledger.ConnectionID(conn.PID, conn.RemoteIP, conn.RemotePort, conn.Proto)
 	if err != nil || id == 0 {
@@ -375,7 +373,7 @@ func (c *Collector) runDetections(e event.NormalizedEvent, conn ledger.Connectio
 	// rule fired on all of them, and the suppressor's trusted-publisher gate
 	// was unreachable dead code.
 	if !e.Signed {
-		e.Signed, e.Signer = c.signerOf(imageFor(e, c))
+		e.Signed, e.Signer = c.signerOf(rawImage)
 	}
 
 	conn.LastSeen = e.Time
@@ -397,25 +395,48 @@ func (c *Collector) runDetections(e event.NormalizedEvent, conn ledger.Connectio
 			d.Fields["Context"] = connCtx
 			d.Fields["ContextSummary"] = connCtx.Summary()
 		}
-		created, err := c.ledger.RecordAlert(ledger.Alert{
-			Time:      e.Time,
-			RuleID:    d.Rule.ID,
-			Area:      string(d.Rule.Area),
-			Severity:  string(d.Rule.Severity),
-			Title:     d.Rule.RenderTitle(d.Fields),
-			Narrative: d.Rule.RenderNarrative(d.Fields),
-			Playbook:  d.Rule.RenderPlaybook(d.Fields),
-			ConnID:    id,
-			Evidence:  d.Fields,
-		})
-		if err == nil && created {
-			log.Printf("ALERT [%s] %s", d.Rule.Severity, d.Rule.RenderTitle(d.Fields))
+		// Same image and destination Suppressor.Check used above.
+		dest := subject.Domain
+		if dest == "" {
+			dest = conn.RemoteIP
 		}
+		d.Fields["AllowKey"] = detect.Key(d.Rule.ID, conn.Image, dest)
+		c.recordAndNotify(d, id, e.Time, d.Fields)
 	}
 }
 
-// imageFor resolves the acting image the same way the ledger row does.
-func imageFor(e event.NormalizedEvent, c *Collector) string {
+// recordAndNotify is the single alert sink: it renders the alert once from the
+// stored evidence, persists it, logs it, and, when newly created, hands it to
+// the notification gate (which owns cooldown and burst limits and is nil-safe).
+// It reports whether the alert was newly created.
+func (c *Collector) recordAndNotify(d detect.Detection, anchor int64, at time.Time, fields map[string]any) bool {
+	title := d.Rule.RenderTitle(fields)
+	narrative := d.Rule.RenderNarrative(fields)
+	created, err := c.ledger.RecordAlert(ledger.Alert{
+		Time:      at,
+		RuleID:    d.Rule.ID,
+		Area:      string(d.Rule.Area),
+		Severity:  string(d.Rule.Severity),
+		Title:     title,
+		Narrative: narrative,
+		Playbook:  d.Rule.RenderPlaybook(fields),
+		ConnID:    anchor,
+		Evidence:  fields,
+	})
+	if err != nil || !created {
+		return false
+	}
+	log.Printf("ALERT [%s] %s", d.Rule.Severity, title)
+	c.opts.Notify.Deliver(d.Rule.ID, notify.Alert{
+		Severity: string(d.Rule.Severity), Title: title, Body: narrative,
+	}, at)
+	return true
+}
+
+// imageFor resolves the raw executable path acting in e, preferring the event's
+// own image, then the process graph as of the event time, then the injected
+// lookup. It does not add service labels.
+func (c *Collector) imageFor(e event.NormalizedEvent) string {
 	if e.Image != "" {
 		return e.Image
 	}
@@ -482,10 +503,7 @@ func (c *Collector) isSelf(e event.NormalizedEvent) bool {
 	if c.selfImage == "" {
 		return false
 	}
-	img := e.Image
-	if img == "" {
-		img = c.window.Current().ImageFor(e.PID)
-	}
+	img := c.imageFor(e)
 	return img != "" && strings.EqualFold(img, c.selfImage)
 }
 
@@ -608,23 +626,8 @@ func (c *Collector) reportFile(subj detect.FileSubject, at time.Time) {
 			fields["Context"] = ctx
 			fields["ContextSummary"] = ctx.Summary()
 		}
-		created, err := c.ledger.RecordAlert(ledger.Alert{
-			Time: at, RuleID: d.Rule.ID, Area: string(d.Rule.Area),
-			Severity:  string(d.Rule.Severity),
-			Title:     d.Rule.RenderTitle(d.Fields),
-			Narrative: d.Rule.RenderNarrative(d.Fields),
-			Playbook:  d.Rule.RenderPlaybook(d.Fields),
-			ConnID:    anchor,
-			Evidence:  fields,
-		})
-		if err == nil && created {
-			title := d.Rule.RenderTitle(d.Fields)
-			log.Printf("ALERT [%s] %s", d.Rule.Severity, title)
-			c.opts.Notify.Deliver(d.Rule.ID, notify.Alert{
-				Severity: string(d.Rule.Severity), Title: title,
-				Body: d.Rule.RenderNarrative(d.Fields),
-			}, at)
-		}
+		fields["AllowKey"] = detect.Key(d.Rule.ID, subj.Image, subj.Path)
+		c.recordAndNotify(d, anchor, at, fields)
 	}
 }
 
@@ -714,25 +717,8 @@ func (c *Collector) reportAutostart(ch autostart.Change) {
 		}
 		// Persistence alerts anchor to no connection, so they dedupe on the
 		// entry itself: re-detecting the same autostart must not re-alert.
-		created, err := c.ledger.RecordAlert(ledger.Alert{
-			Time:      time.Now(),
-			RuleID:    d.Rule.ID,
-			Area:      string(d.Rule.Area),
-			Severity:  string(d.Rule.Severity),
-			Title:     d.Rule.RenderTitle(d.Fields),
-			Narrative: d.Rule.RenderNarrative(d.Fields),
-			Playbook:  d.Rule.RenderPlaybook(d.Fields),
-			ConnID:    -autostartAnchor(ch),
-			Evidence:  d.Fields,
-		})
-		if err == nil && created {
-			title := d.Rule.RenderTitle(d.Fields)
-			log.Printf("ALERT [%s] %s", d.Rule.Severity, title)
-			c.opts.Notify.Deliver(d.Rule.ID, notify.Alert{
-				Severity: string(d.Rule.Severity), Title: title,
-				Body: d.Rule.RenderNarrative(d.Fields),
-			}, time.Now())
-		}
+		d.Fields["AllowKey"] = detect.Key(d.Rule.ID, target, ch.Entry.Location)
+		c.recordAndNotify(d, -autostartAnchor(ch), time.Now(), d.Fields)
 	}
 }
 
