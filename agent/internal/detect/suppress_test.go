@@ -164,3 +164,16 @@ func TestTrustedSignerMatching(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckGatesIgnoresAllowlist(t *testing.T) {
+	s := NewSuppressor()
+	s.Allow("r1", "launcher.exe", "loc")
+	d := Detection{Rule: &rules.Rule{ID: "r1", Severity: "high"}}
+	subj := Subject{Conn: ledger.Connection{Image: "launcher.exe"}, Domain: "loc"}
+	if !s.Check(d, subj, time.Now()).Suppressed {
+		t.Fatal("Check must honour the allowlist")
+	}
+	if s.CheckGates(d, subj, time.Now()).Suppressed {
+		t.Fatal("CheckGates must not consult the allowlist")
+	}
+}

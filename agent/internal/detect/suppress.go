@@ -173,6 +173,16 @@ func (s *Suppressor) Check(d Detection, subj Subject, now time.Time) Verdict {
 		return Verdict{true, "you chose to always allow this"}
 	}
 
+	return s.CheckGates(d, subj, now)
+}
+
+// CheckGates applies every suppression gate except the allowlist. Callers whose
+// alerts carry their own allow identity (persistence: full command line plus
+// location) consult Allowed themselves and use this, so a launcher-wide
+// allow key is never looked up on their behalf.
+func (s *Suppressor) CheckGates(d Detection, subj Subject, now time.Time) Verdict {
+	image := subj.Conn.Image
+
 	sev := d.Rule.Severity
 
 	// Critical findings are never suppressed by trust or newness. A verified

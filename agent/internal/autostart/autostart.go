@@ -125,6 +125,15 @@ func normalizeTarget(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// CanonicalCommand is the identity form of a command line for allow decisions:
+// trimmed and lower-cased (Windows paths are case-insensitive) with quotes and
+// inner spacing left intact, since either can change which program launches.
+// It is deliberately stricter than normalizeTarget, which is tolerant on
+// purpose so that cosmetic registry rewrites do not raise change alerts.
+func CanonicalCommand(s string) string {
+	return strings.ToLower(strings.TrimSpace(s))
+}
+
 // TargetPath extracts the executable path from a command line, so a target can
 // be matched against a known process image.
 func TargetPath(target string) string {

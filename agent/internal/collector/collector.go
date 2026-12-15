@@ -713,11 +713,12 @@ func (c *Collector) reportAutostart(ch autostart.Change) {
 		// to the launcher alone: allowing one entry must not silence a different
 		// payload run through the same launcher. Checked here, with the same
 		// identity the stored AllowKey uses, rather than via Check's subject
-		// (whose image is the bare executable, kept for the learning window).
+		// (whose image is the bare executable, kept for the learning window;
+		// CheckGates skips the allowlist so no launcher-wide key is consulted).
 		if c.suppress.Allowed(d.Rule.ID, allowImage, allowDest) {
 			continue
 		}
-		if v := c.suppress.Check(d, detect.Subject{
+		if v := c.suppress.CheckGates(d, detect.Subject{
 			Event:  event.NormalizedEvent{Signed: subj.Signed, Signer: subj.Signer},
 			Conn:   ledger.Connection{Image: target},
 			Domain: ch.Entry.Location,
@@ -732,12 +733,12 @@ func (c *Collector) reportAutostart(ch autostart.Change) {
 }
 
 // persistAllowIdentity is the single definition of what "always allow" means
-// for a persistence alert: the complete command line (normalised for case,
-// quotes and spacing) at its registry location. It is shared by the suppression
+// for a persistence alert: the complete command line (normalised for case only;
+// quotes are kept because quoted and unquoted forms can launch different
+// programs) at its registry location. It is shared by the suppression
 // check and the stored AllowKey so the two cannot drift.
 func persistAllowIdentity(e autostart.Entry) (image, dest string) {
-	cmd := strings.ReplaceAll(strings.ToLower(e.Target), `"`, "")
-	return strings.Join(strings.Fields(cmd), " "), e.Location
+	return autostart.CanonicalCommand(e.Target), e.Location
 }
 
 // autostartAnchor derives a stable negative pseudo-connection id from an entry,
