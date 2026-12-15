@@ -19,17 +19,22 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # gitleaks scans full history
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          # Pinned from the toolchain directive in agent/go.mod, not hard-coded here.
+          # Resolved from the toolchain directive in agent/go.mod, not hard-coded here
+          # (setup-go v6+ reads the toolchain line; v5 only read the go line).
           go-version-file: agent/go.mod
+      # Tool versions are pinned so the gate is reproducible; bump them on
+      # purpose. govulncheck still fetches its vulnerability database at run
+      # time, so pinning the binary does not freeze the advisory data. Build
+      # them with the toolchain above (govulncheck must be built with the current toolchain).
       - name: Install analysers (built with the toolchain above)
         run: |
-          go install honnef.co/go/tools/cmd/staticcheck@latest
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
       - name: gofmt (output must be empty)
         run: |
           out="$(gofmt -l .)"
@@ -53,5 +58,5 @@ jobs:
       - name: gitleaks (full history; .gitleaksignore holds one reviewed fixture)
         working-directory: .
         run: |
-          go install github.com/zricethezav/gitleaks/v8@latest
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
           gitleaks detect --source . --redact

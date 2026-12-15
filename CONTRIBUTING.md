@@ -50,7 +50,7 @@ Please add an SPDX header to any new file:
 
 The canonical gate list is `.github/workflows/agent.yml`. GitHub Actions is
 disabled on this repo by decision, so that file is a dormant spec: run its
-commands locally (from `agent/`) and paste the output in your pull request.
+commands locally (from `agent/`, except gitleaks, which runs from the repo root) and paste the output in your pull request.
 
 ```bash
 cd agent && go test ./...                # the whole suite, on any OS
