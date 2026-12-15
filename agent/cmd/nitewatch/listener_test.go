@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -34,6 +35,11 @@ func TestPortAlreadyHeldIsFatalAndNotAnnounced(t *testing.T) {
 	}
 	blocker, err := net.Listen("tcp", api.DefaultAddr)
 	if err != nil {
+		// A gate run sets NITEWATCH_REQUIRE_PORT_TEST=1 so a held port fails
+		// the run instead of letting the package report ok with a skipped test.
+		if os.Getenv("NITEWATCH_REQUIRE_PORT_TEST") != "" {
+			t.Fatalf("%s is held by something else and NITEWATCH_REQUIRE_PORT_TEST is set: %v", api.DefaultAddr, err)
+		}
 		t.Skipf("%s is held by something else (a real agent?); not interfering: %v", api.DefaultAddr, err)
 	}
 	defer blocker.Close()
@@ -44,6 +50,14 @@ func TestPortAlreadyHeldIsFatalAndNotAnnounced(t *testing.T) {
 	bin := filepath.Join(dir, "nitewatch")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	// A running instance's stored token. A second instance that fails to bind
+	// must leave it exactly as it is.
+	tokenPath := filepath.Join(dir, "api-token")
+	const seeded = "FIRST-INSTANCE-TOKEN"
+	if err := os.WriteFile(tokenPath, []byte(seeded), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -64,6 +78,9 @@ func TestPortAlreadyHeldIsFatalAndNotAnnounced(t *testing.T) {
 	var ee *exec.ExitError
 	if !errors.As(runErr, &ee) || ee.ExitCode() == 0 {
 		t.Fatalf("want a non-zero exit when the port is taken, got %v. output:\n%s", runErr, output)
+	}
+	if got, err := os.ReadFile(tokenPath); err != nil || string(got) != seeded {
+		t.Errorf("failed second instance must not touch the running instance's api-token; got %q, err %v", got, err)
 	}
 	for _, banned := range []string{"running; dashboard at", "Open the dashboard:"} {
 		if strings.Contains(output, banned) {
