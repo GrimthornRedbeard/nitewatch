@@ -1,0 +1,57 @@
+# DORMANT SPEC - GitHub Actions is disabled on this repo by portfolio decision
+# (Kevin, 2026-08-07), so nothing executes this file. It is the written
+# specification of the Gate 3/4 commands, which are run locally from the agent/
+# directory and their output pasted into the PR. Keep it accurate: when a gate
+# command changes, change it here in the same PR. CONTRIBUTING.md points here.
+name: agent
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: agent
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks scans full history
+      - uses: actions/setup-go@v5
+        with:
+          # Pinned from the toolchain directive in agent/go.mod, not hard-coded here.
+          go-version-file: agent/go.mod
+      - name: Install analysers (built with the toolchain above)
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: gofmt (output must be empty)
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "$out"; exit 1; fi
+      - name: go vet (linux)
+        run: go vet ./...
+      - name: go vet (windows)
+        run: GOOS=windows go vet ./...
+      - name: tests (race)
+        run: go test -race -count=1 ./...
+      - name: staticcheck (linux)
+        run: staticcheck ./...
+      - name: staticcheck (windows)
+        run: GOOS=windows staticcheck ./...
+      - name: govulncheck (linux)
+        run: govulncheck ./...
+      - name: govulncheck (windows)
+        run: GOOS=windows govulncheck ./...
+      - name: release build
+        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../dist/nitewatch.exe ./cmd/nitewatch
+      - name: gitleaks (full history; .gitleaksignore holds one reviewed fixture)
+        working-directory: .
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@latest
+          gitleaks detect --source . --redact
