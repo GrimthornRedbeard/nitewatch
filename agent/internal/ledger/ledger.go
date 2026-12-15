@@ -103,29 +103,9 @@ func Open(path string) (*DB, error) {
 	// every write. The cap exists to bound connection count, and busy_timeout
 	// covers the brief overlap when a reader meets a checkpoint.
 	h.SetMaxOpenConns(4)
-	if _, err := h.Exec(schema); err != nil {
+	if err := migrate(h); err != nil {
 		h.Close()
 		return nil, err
-	}
-	if _, err := h.Exec(actionSchema); err != nil {
-		h.Close()
-		return nil, err
-	}
-	if _, err := h.Exec(allowSchema); err != nil {
-		h.Close()
-		return nil, err
-	}
-	if _, err := h.Exec(alertSchema); err != nil {
-		h.Close()
-		return nil, err
-	}
-	// Ledgers created before records were sealed lack the mac columns. Their
-	// existing rows get an empty mac, which never verifies.
-	for _, t := range []string{"alerts", "actions"} {
-		if err := addColumnIfMissing(h, t, "mac", `TEXT NOT NULL DEFAULT ''`); err != nil {
-			h.Close()
-			return nil, err
-		}
 	}
 	return &DB{sql: h}, nil
 }
@@ -464,7 +444,13 @@ func (d *DB) Summarise() (Summary, error) {
 
 // addColumnIfMissing adds a column to an existing table. SQLite has no
 // ADD COLUMN IF NOT EXISTS, so the table's columns are read first.
-func addColumnIfMissing(h *sql.DB, table, column, decl string) error {
+// execQuerier is satisfied by both *sql.DB and *sql.Tx.
+type execQuerier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func addColumnIfMissing(h execQuerier, table, column, decl string) error {
 	rows, err := h.Query(`SELECT name FROM pragma_table_info(?)`, table)
 	if err != nil {
 		return err
