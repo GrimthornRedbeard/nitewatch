@@ -1,3 +1,12 @@
 # A synthetic ETW file key (a fake kernel pointer, 0xFFFF...) in a test of
 # handle recycling. Not a credential. Reviewed 2026-10-25.
 12677f9569fadaad729f680afef5ba782865bf33:agent/internal/source/namecache_test.go:generic-api-key:15
+
+# Newer gitleaks rule sets (v8.30.x, the version pinned in the gate spec) flag
+# these test fixtures in older commits: a fake VirusTotal key
+# ("abcdef0123456789") and deliberately malformed SHA-256 strings used as
+# rejected-input cases. Not credentials. Reviewed 2026-12-15.
+493d7781f1533d3bdc3da5d243b02394e3ddda51:agent/internal/settings/settings_test.go:generic-api-key:115
+493d7781f1533d3bdc3da5d243b02394e3ddda51:agent/internal/vt/vt_test.go:generic-api-key:114
+dab5fa9da7e07b4d8d5a93ca5a60a2e2adb2ef7b:agent/internal/settings/settings_test.go:generic-api-key:115
+867881d41b11ad207e9ad40b4e52a24fabc23622:agent/internal/vt/vt_test.go:generic-api-key:114
