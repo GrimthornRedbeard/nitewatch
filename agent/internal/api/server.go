@@ -831,9 +831,7 @@ func (s *Server) handleAllowAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	image, _ := a.Evidence["ImagePath"].(string)
-	dest, _ := a.Evidence["Destination"].(string)
-	key := detect.Key(a.RuleID, image, dest)
+	key := detect.AllowKeyFor(a.RuleID, a.Evidence)
 
 	if err := s.ledger.AddAllow(key, a.Title, time.Now()); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

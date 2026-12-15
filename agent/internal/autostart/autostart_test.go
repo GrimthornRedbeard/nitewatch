@@ -117,3 +117,15 @@ func TestSuspiciousMechanisms(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonicalCommandKeepsQuotesAndSpacing(t *testing.T) {
+	a := CanonicalCommand(`C:\Tools\Run.exe arg`)
+	if a != CanonicalCommand("  c:\\tools\\RUN.EXE arg ") {
+		t.Fatal("case and outer whitespace must not change identity")
+	}
+	for _, other := range []string{`"C:\Tools\Run.exe" arg`, `C:\Tools\Run.exe  arg`} {
+		if CanonicalCommand(other) == a {
+			t.Fatalf("%q must not share an identity with the plain form", other)
+		}
+	}
+}
