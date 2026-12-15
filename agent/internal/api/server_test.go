@@ -4,6 +4,8 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -365,4 +367,81 @@ func TestDashboardIsNeverCached(t *testing.T) {
 			t.Errorf("%s: Cache-Control = %q, want it to contain no-store", path, cc)
 		}
 	}
+}
+
+// R-05: handleAllowAlert must persist the key the collector actually checks,
+// which the collector stores in the evidence as AllowKey.
+func TestAllowAlertPersistsStoredAllowKey(t *testing.T) {
+	srv := newTestServer(t)
+	id := recordAlertWithEvidence(t, srv, "credential-theft", map[string]any{
+		"ImagePath": `C:\x\helper.exe`,
+		"AllowKey":  `credential-theft|c:\x\helper.exe|c:\users\k\login data`,
+	})
+	key := postAllow(t, srv, id)
+	if want := `credential-theft|c:\x\helper.exe|c:\users\k\login data`; key != want {
+		t.Fatalf("allowed key = %q, want the stored AllowKey %q", key, want)
+	}
+}
+
+// Alerts stored before AllowKey existed keep their legacy derivation.
+func TestAllowAlertFallsBackToLegacyKey(t *testing.T) {
+	srv := newTestServer(t)
+	id := recordAlertWithEvidence(t, srv, "c2-beaconing", map[string]any{
+		"ImagePath": `C:\x\a.exe`, "Destination": "evil.example",
+	})
+	key := postAllow(t, srv, id)
+	if want := `c2-beaconing|c:\x\a.exe|evil.example`; key != want {
+		t.Fatalf("allowed key = %q, want legacy %q", key, want)
+	}
+}
+
+// An AllowKey naming a different rule must not be trusted: the stored allow
+// row would silence some other rule.
+func TestAllowAlertIgnoresAllowKeyForOtherRule(t *testing.T) {
+	srv := newTestServer(t)
+	id := recordAlertWithEvidence(t, srv, "c2-beaconing", map[string]any{
+		"ImagePath": `C:\x\a.exe`, "Destination": "evil.example",
+		"AllowKey": `credential-theft|c:\x\a.exe|evil.example`,
+	})
+	key := postAllow(t, srv, id)
+	if want := `c2-beaconing|c:\x\a.exe|evil.example`; key != want {
+		t.Fatalf("allowed key = %q, want legacy %q (foreign-rule AllowKey must be ignored)", key, want)
+	}
+}
+
+func recordAlertWithEvidence(t *testing.T, srv *Server, ruleID string, ev map[string]any) int64 {
+	t.Helper()
+	if _, err := srv.ledger.RecordAlert(ledger.Alert{
+		Time: time.Now(), RuleID: ruleID, Area: "x", Severity: "high",
+		Title: "t", Narrative: "n", ConnID: 1, Evidence: ev,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	as, err := srv.ledger.RecentAlerts(1)
+	if err != nil || len(as) != 1 {
+		t.Fatalf("alert not stored: %v", err)
+	}
+	return as[0].ID
+}
+
+func postAllow(t *testing.T, srv *Server, id int64) string {
+	t.Helper()
+	req := localReq("POST", fmt.Sprintf("/api/alerts/allow?id=%d", id))
+	req.Header.Set("X-NiteWatch", "1")
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != 200 {
+		t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
+	}
+	var out struct {
+		Allowed string `json:"allowed"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := srv.ledger.Allows()
+	if len(keys) != 1 || keys[0] != out.Allowed {
+		t.Fatalf("persisted keys %v do not match returned key %q", keys, out.Allowed)
+	}
+	return out.Allowed
 }
