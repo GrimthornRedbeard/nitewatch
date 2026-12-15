@@ -97,13 +97,14 @@ func main() {
 	// An export is a one-shot read of the ledger in intent, but it opens the
 	// ledger through ledger.Open, which also applies any pending schema
 	// migrations. So a newer export binary can migrate the ledger under an older
-	// agent that is still running; that agent then still works (it only sees
-	// extra columns) until restarted. Concurrent opens are safe: migrations take
-	// the write lock and re-check the version. Decision: keep Open, rather than
-	// a separate read-only path, so export never reads a half-migrated schema.
-	// It starts no sensor, server or
-	// feed download, and it sends nothing anywhere: it writes a file the user
-	// asked for, and what happens to that file is the user's decision.
+	// agent that is still running. That is safe only because migration steps
+	// are required to be additive (see the rule above the migrations list): the
+	// older agent just sees extra columns until restarted. Concurrent opens are
+	// safe: migrations take the write lock and re-check the version. Decision:
+	// keep Open, rather than a separate read-only path, so export never reads a
+	// half-migrated schema. Export starts no sensor, server or feed download,
+	// and it sends nothing anywhere: it writes a file the user asked for, and
+	// what happens to that file is the user's decision.
 	if *exportPath != "" {
 		if err := exportKeystone(*dbPath, *exportPath, *exportHost, *exportLimit); err != nil {
 			fmt.Fprintf(os.Stderr, "export: %v\n", err)

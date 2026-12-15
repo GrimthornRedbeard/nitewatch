@@ -13,6 +13,12 @@ import (
 // edit or reorder an existing one, because databases in the field have already
 // run it.
 //
+// Steps must stay additive or backward-compatible (new tables, new columns with
+// defaults). An older agent may still be running against the database when a
+// newer build migrates it, and the newer-than-build refusal only applies at
+// open time; a non-additive step (table rebuild, column drop or retype) would
+// let that older agent write to a schema it does not understand.
+//
 // Step 1 is the schema of every release so far. It is idempotent, so a database
 // written by a build that predates user_version (version 0, tables present) is
 // adopted as version 1 without any change to its data.

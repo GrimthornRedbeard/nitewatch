@@ -9,6 +9,8 @@ package ledger
 import (
 	"database/sql"
 	_ "embed"
+	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -93,7 +95,7 @@ func Open(path string) (*DB, error) {
 	if err := migrate(path); err != nil {
 		return nil, err
 	}
-	dsn := path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 	h, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -106,6 +108,24 @@ func Open(path string) (*DB, error) {
 	// every write. The cap exists to bound connection count, and busy_timeout
 	// covers the brief overlap when a reader meets a checkpoint.
 	h.SetMaxOpenConns(4)
+	// Force the first pooled connection now. migrate() leaves a new database in
+	// rollback-journal mode, so the switch to WAL happens on a pool's first
+	// connection; left lazy, that switch raced the first writer and readers and
+	// could fail with SQLITE_BUSY. busy_timeout is ahead of journal_mode in the
+	// DSN so the switch itself waits for a lock instead of failing.
+	if err := h.Ping(); err != nil {
+		h.Close()
+		return nil, err
+	}
+	var mode string
+	if err := h.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+		h.Close()
+		return nil, err
+	}
+	if !strings.EqualFold(mode, "wal") {
+		h.Close()
+		return nil, fmt.Errorf("ledger: journal_mode is %q, want wal", mode)
+	}
 	return &DB{sql: h}, nil
 }
 
