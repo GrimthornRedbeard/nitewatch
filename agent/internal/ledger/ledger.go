@@ -9,6 +9,8 @@ package ledger
 import (
 	"database/sql"
 	_ "embed"
+	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -73,6 +75,16 @@ type DB struct {
 	sealer Sealer
 }
 
+const (
+	walSwitchAttempts = 100
+	walSwitchDelay    = 20 * time.Millisecond
+)
+
+func isBusy(err error) bool {
+	m := err.Error()
+	return strings.Contains(m, "SQLITE_BUSY") || strings.Contains(m, "database is locked")
+}
+
 // Open opens (creating if needed) the ledger database at path and applies the
 // schema.
 func Open(path string) (*DB, error) {
@@ -90,7 +102,10 @@ func Open(path string) (*DB, error) {
 	//     it converts a hard error into a brief wait.
 	//   synchronous(NORMAL) is the standard companion to WAL: durable across
 	//     application crashes, and we are recording observations, not money.
-	dsn := path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	if err := migrate(path); err != nil {
+		return nil, err
+	}
+	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 	h, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -103,29 +118,37 @@ func Open(path string) (*DB, error) {
 	// every write. The cap exists to bound connection count, and busy_timeout
 	// covers the brief overlap when a reader meets a checkpoint.
 	h.SetMaxOpenConns(4)
-	if _, err := h.Exec(schema); err != nil {
-		h.Close()
-		return nil, err
-	}
-	if _, err := h.Exec(actionSchema); err != nil {
-		h.Close()
-		return nil, err
-	}
-	if _, err := h.Exec(allowSchema); err != nil {
-		h.Close()
-		return nil, err
-	}
-	if _, err := h.Exec(alertSchema); err != nil {
-		h.Close()
-		return nil, err
-	}
-	// Ledgers created before records were sealed lack the mac columns. Their
-	// existing rows get an empty mac, which never verifies.
-	for _, t := range []string{"alerts", "actions"} {
-		if err := addColumnIfMissing(h, t, "mac", `TEXT NOT NULL DEFAULT ''`); err != nil {
-			h.Close()
-			return nil, err
+	// Force the first pooled connection now. migrate() leaves a new database in
+	// rollback-journal mode, so the switch to WAL happens on a pool's first
+	// connection; left lazy, that switch raced the first writer and readers.
+	// The switch needs an exclusive lock, and when several processes open the
+	// same fresh ledger at once SQLite returns SQLITE_BUSY for it immediately
+	// without consulting busy_timeout, so wait it out here: bounded, SQLITE_BUSY
+	// only. A connection that failed to open is discarded by database/sql, so
+	// each attempt starts clean.
+	var pingErr error
+	for i := 0; i < walSwitchAttempts; i++ {
+		if pingErr = h.Ping(); pingErr == nil || !isBusy(pingErr) {
+			break
 		}
+		time.Sleep(walSwitchDelay)
+	}
+	if pingErr != nil {
+		h.Close()
+		return nil, pingErr
+	}
+	var mode string
+	if err := h.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+		h.Close()
+		return nil, err
+	}
+	// Behaviour change: Open refuses to run when WAL cannot be enabled (some
+	// network shares), where it used to run silently in rollback-journal mode.
+	// Failing closed is deliberate: the fallback reintroduces the locked-read
+	// failures WAL exists to prevent. %ProgramData% on NTFS supports WAL.
+	if !strings.EqualFold(mode, "wal") {
+		h.Close()
+		return nil, fmt.Errorf("ledger: journal_mode is %q, want wal", mode)
 	}
 	return &DB{sql: h}, nil
 }
@@ -464,7 +487,13 @@ func (d *DB) Summarise() (Summary, error) {
 
 // addColumnIfMissing adds a column to an existing table. SQLite has no
 // ADD COLUMN IF NOT EXISTS, so the table's columns are read first.
-func addColumnIfMissing(h *sql.DB, table, column, decl string) error {
+// execQuerier is satisfied by both *sql.DB and *sql.Tx.
+type execQuerier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func addColumnIfMissing(h execQuerier, table, column, decl string) error {
 	rows, err := h.Query(`SELECT name FROM pragma_table_info(?)`, table)
 	if err != nil {
 		return err
