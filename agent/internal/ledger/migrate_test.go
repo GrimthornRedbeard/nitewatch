@@ -281,3 +281,37 @@ func TestConcurrentOpensRunNonIdempotentStepOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestConcurrentOpensOfOneFreshLedger opens one brand-new ledger from many
+// goroutines at once, with the real migration list. The first connection of
+// every Open switches the file to WAL, and that switch needs a lock the other
+// Opens are contending for; it must be waited out, not surfaced as
+// SQLITE_BUSY.
+func TestConcurrentOpensOfOneFreshLedger(t *testing.T) {
+	for round := 0; round < 30; round++ {
+		path := filepath.Join(t.TempDir(), "fresh.db")
+		const n = 12
+		var wg sync.WaitGroup
+		errs := make(chan error, n)
+		start := make(chan struct{})
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				d, err := Open(path)
+				if err != nil {
+					errs <- err
+					return
+				}
+				d.Close()
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatalf("round %d: concurrent Open failed: %v", round, err)
+		}
+	}
+}

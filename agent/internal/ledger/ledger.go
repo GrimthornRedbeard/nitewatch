@@ -75,6 +75,16 @@ type DB struct {
 	sealer Sealer
 }
 
+const (
+	walSwitchAttempts = 100
+	walSwitchDelay    = 20 * time.Millisecond
+)
+
+func isBusy(err error) bool {
+	m := err.Error()
+	return strings.Contains(m, "SQLITE_BUSY") || strings.Contains(m, "database is locked")
+}
+
 // Open opens (creating if needed) the ledger database at path and applies the
 // schema.
 func Open(path string) (*DB, error) {
@@ -110,18 +120,32 @@ func Open(path string) (*DB, error) {
 	h.SetMaxOpenConns(4)
 	// Force the first pooled connection now. migrate() leaves a new database in
 	// rollback-journal mode, so the switch to WAL happens on a pool's first
-	// connection; left lazy, that switch raced the first writer and readers and
-	// could fail with SQLITE_BUSY. busy_timeout is ahead of journal_mode in the
-	// DSN so the switch itself waits for a lock instead of failing.
-	if err := h.Ping(); err != nil {
+	// connection; left lazy, that switch raced the first writer and readers.
+	// The switch needs an exclusive lock, and when several processes open the
+	// same fresh ledger at once SQLite returns SQLITE_BUSY for it immediately
+	// without consulting busy_timeout, so wait it out here: bounded, SQLITE_BUSY
+	// only. A connection that failed to open is discarded by database/sql, so
+	// each attempt starts clean.
+	var pingErr error
+	for i := 0; i < walSwitchAttempts; i++ {
+		if pingErr = h.Ping(); pingErr == nil || !isBusy(pingErr) {
+			break
+		}
+		time.Sleep(walSwitchDelay)
+	}
+	if pingErr != nil {
 		h.Close()
-		return nil, err
+		return nil, pingErr
 	}
 	var mode string
 	if err := h.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
 		h.Close()
 		return nil, err
 	}
+	// Behaviour change: Open refuses to run when WAL cannot be enabled (some
+	// network shares), where it used to run silently in rollback-journal mode.
+	// Failing closed is deliberate: the fallback reintroduces the locked-read
+	// failures WAL exists to prevent. %ProgramData% on NTFS supports WAL.
 	if !strings.EqualFold(mode, "wal") {
 		h.Close()
 		return nil, fmt.Errorf("ledger: journal_mode is %q, want wal", mode)
