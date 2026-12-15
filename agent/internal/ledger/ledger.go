@@ -90,6 +90,9 @@ func Open(path string) (*DB, error) {
 	//     it converts a hard error into a brief wait.
 	//   synchronous(NORMAL) is the standard companion to WAL: durable across
 	//     application crashes, and we are recording observations, not money.
+	if err := migrate(path); err != nil {
+		return nil, err
+	}
 	dsn := path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
 	h, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -103,10 +106,6 @@ func Open(path string) (*DB, error) {
 	// every write. The cap exists to bound connection count, and busy_timeout
 	// covers the brief overlap when a reader meets a checkpoint.
 	h.SetMaxOpenConns(4)
-	if err := migrate(h); err != nil {
-		h.Close()
-		return nil, err
-	}
 	return &DB{sql: h}, nil
 }
 

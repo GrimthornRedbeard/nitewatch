@@ -36,17 +36,33 @@ func migrateV1(tx *sql.Tx) error {
 	return nil
 }
 
-// migrate brings the database up to len(migrations), one transaction per step,
-// bumping user_version inside the same transaction so a failed step leaves the
-// database at its prior version with no partial change. A database newer than
-// this build is refused before anything is written.
-func migrate(h *sql.DB) error {
-	var cur int
-	if err := h.QueryRow(`PRAGMA user_version`).Scan(&cur); err != nil {
-		return fmt.Errorf("ledger: reading schema version: %w", err)
+// migrate brings the database at path up to len(migrations), one transaction
+// per step, bumping user_version inside the same transaction so a failed step
+// leaves the database at its prior version with no partial change. A database
+// newer than this build is refused before anything is written.
+//
+// It runs on its own handle, separate from the long-lived one, for two reasons:
+//   - _txlock=immediate makes every Begin take the write lock up front, and each
+//     step re-reads user_version inside that transaction. The agent and
+//     `-export-keystone` can open the same ledger at once; without this both read
+//     the same version and both run the step, and a non-idempotent step (an
+//     ALTER TABLE ADD COLUMN) makes the loser's Open fail.
+//   - it carries no journal_mode pragma, so a database that is refused as too new
+//     is not switched to WAL or given -wal/-shm files on the way out.
+func migrate(path string) error {
+	h, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_txlock=immediate")
+	if err != nil {
+		return err
 	}
-	if cur > len(migrations) {
-		return fmt.Errorf("ledger: database schema version %d is newer than this build understands (%d); upgrade NiteWatch rather than opening it with an older build", cur, len(migrations))
+	defer h.Close()
+	h.SetMaxOpenConns(1)
+
+	cur, err := readVersion(h)
+	if err != nil {
+		return err
+	}
+	if err := checkNotNewer(cur); err != nil {
+		return err
 	}
 	for v := cur + 1; v <= len(migrations); v++ {
 		if err := applyStep(h, v); err != nil {
@@ -56,12 +72,44 @@ func migrate(h *sql.DB) error {
 	return nil
 }
 
+type queryer interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+func readVersion(q queryer) (int, error) {
+	var cur int
+	if err := q.QueryRow(`PRAGMA user_version`).Scan(&cur); err != nil {
+		return 0, fmt.Errorf("ledger: reading schema version: %w", err)
+	}
+	return cur, nil
+}
+
+func checkNotNewer(cur int) error {
+	if cur > len(migrations) {
+		return fmt.Errorf("ledger: database schema version %d is newer than this build understands (%d); upgrade NiteWatch rather than opening it with an older build", cur, len(migrations))
+	}
+	return nil
+}
+
+// applyStep runs step v in an IMMEDIATE transaction (the handle's _txlock), so
+// the version re-read below is serialised against every other opener. If another
+// process applied the step while this one waited for the lock, it is skipped.
 func applyStep(h *sql.DB, v int) error {
 	tx, err := h.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	cur, err := readVersion(tx)
+	if err != nil {
+		return err
+	}
+	if err := checkNotNewer(cur); err != nil {
+		return err
+	}
+	if cur >= v {
+		return nil
+	}
 	if err := migrations[v-1](tx); err != nil {
 		return err
 	}

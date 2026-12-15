@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -232,5 +234,50 @@ func TestNewerDatabaseIsRefusedUntouched(t *testing.T) {
 	}
 	if v != 99 {
 		t.Fatalf("user_version changed to %d on a refused database", v)
+	}
+}
+
+// The agent and `-export-keystone` can open the same ledger at once. A
+// non-idempotent step 2 must run exactly once and no Open may fail.
+func TestConcurrentOpensRunNonIdempotentStepOnce(t *testing.T) {
+	var runs atomic.Int32
+	withSteps(t, func(tx *sql.Tx) error {
+		runs.Add(1)
+		_, err := tx.Exec(`ALTER TABLE connections ADD COLUMN note TEXT NOT NULL DEFAULT ''`)
+		return err
+	})
+
+	for round := 0; round < 20; round++ {
+		runs.Store(0)
+		path := filepath.Join(t.TempDir(), "race.db")
+		const n = 6
+		var wg sync.WaitGroup
+		errs := make(chan error, n)
+		start := make(chan struct{})
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				d, err := Open(path)
+				if err != nil {
+					errs <- err
+					return
+				}
+				d.Close()
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatalf("round %d: concurrent Open failed: %v", round, err)
+		}
+		if got := runs.Load(); got != 1 {
+			t.Fatalf("round %d: step 2 ran %d times, want exactly 1", round, got)
+		}
+		if v := userVersion(t, path); v != 2 {
+			t.Fatalf("round %d: user_version = %d, want 2", round, v)
+		}
 	}
 }
