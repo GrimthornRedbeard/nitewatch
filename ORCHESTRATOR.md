@@ -7,6 +7,8 @@
 
 ## Current
 
+> **2026-12-15 sweep:** 🟡 NOT READY — gates 2-4 ✅, 5 Linux half only, 6 ❌ (live download predates this sweep's fixes; release needs Kevin). Gate-by-gate evidence: **Gate status → 2026-12-15**. Any 🟢 below this line is a snapshot from its own date, not today's state.
+
 - **Rotation slot:** #15
 - **Git remote:** GrimthornRedbeard/nitewatch
 - **Status:** 🔵 **NOT ready for testing (2026-11-13).** Security release **v0.1.9-pre is live** (Gate 6 ✅, deployed by the orchestrator with Kevin's direct approval 2026-11-13). Gates 2, 3, 4 and 6 pass. Gates 1 and 5 both wait on the Windows test VM (issue #8 is now an LSASS detection that must be built on Windows; the Windows-live half of the smoke test needs Windows), and every Windows-only part of the 0.1.9-pre fix is still unexecuted on Windows (see Rotation History 2026-11-13).
@@ -40,6 +42,30 @@ _Fixed 2026-10-25:_ stale v0.1.2-pre / v0.1.6-pre claims here and in the router;
 
 ## Gate status
 
+### 2026-12-15 — maintenance sweep (batches 3-4)
+
+**Status:** 🟡 NOT READY — gates 2-4 ✅, 5 Linux half only, 6 ❌ (live download predates this sweep's fixes; release needs Kevin)
+
+Not 🟢: the 2026-12-14 sweep ruling is *file everything*, so every real gap found is now an open issue, and Gate 1 needs zero.
+
+**Gates** (all runs local; GitHub Actions is off by decision, so nothing here is a CI result):
+
+1. ❌ Gate 1 — 18 open issues (filed-everything ruling; includes #37/#40 follow-ups and #26 Windows on-host verification).
+2. ✅ Gate 2 — 0 open PRs.
+3. ✅ Gate 3 — main 71738f1, local run (CI off by decision), go1.26.12: gofmt clean; go vet linux+windows rc0; `go test -race -count=1 -cover ./...` 28 packages ok (detect 85.1%, respond 86.3%, ledger 61.2%, api 56.0%). No flake register; no failures.
+4. ✅ Gate 4 — staticcheck v0.8.2 clean (linux, windows); govulncheck v1.11.0 'No vulnerabilities found' on both; Windows release compile rc0; gitleaks v8.30.1, 137 commits, no leaks; no container image. Security findings for this public repo are held in private draft advisories, not here. Filed #37 (medium), #38 (low).
+5. ⛔ Gate 5 — Linux replay half PASS: terms gate, tiles = /api/summary, grouped rows, connection story, critical alert + playbook + actions (not pressed), 'Test me' x3 stable, 401/403 auth checks; #19 always-allow survives restart; #23 v0.1.9-pre ledger migrates (user_version 0→1, old alert kept). Windows half blocked: cannot run on Thorn (#26).
+6. ❌ Gate 6 — the public download is still v0.1.9-pre (built 2026-11-13). #19, #23 and #37 are merged on main but reach users only with a new release, and releases are Kevin-authorised (publishing edits the threattape site repo). See Open Decision below.
+
+**Merged this sweep (4):**
+
+- #32 Restore dormant agent.yml as the Gate 3/4 spec (part of #22)
+- #33 Alert wiring: one sink, stored allow key, single image resolution
+- #36 ledger: PRAGMA user_version migrations
+- #39 Exit when the dashboard port is taken instead of announcing it (part of #37)
+
+Evidence log: ~/Projects/_worktrees/_smoke/gate-evidence-2026-12-15.md (orchestrator copy); screenshots under ~/Projects/_worktrees/_smoke/<project>/2026-12-15/.
+
 _Assessed 2026-10-25 against v0.1.7-pre, then `main` after PR #9, then the published v0.1.8-pre. CI is off by portfolio decision; every result is a local run. Evidence in full: `docs/reports/qa-sweep-2026-10-25.md` and the PR #9 body._
 
 | Gate | State | Evidence |
@@ -54,6 +80,23 @@ _Assessed 2026-10-25 against v0.1.7-pre, then `main` after PR #9, then the publi
 ## Open Decisions (awaiting Kevin)
 
 _Each entry stands on its own: you should be able to answer it without opening another file or remembering an issue number._
+
+### Publish NiteWatch 0.1.10-pre now, from current main?
+
+- **Status:** open · **Added:** 2026-12-15 · **Reversible:** with effort
+- **Blocked:** Gate 6 for #19 (always-allow now suppresses repeat alerts), #23 (ledger schema migrations) and #37 (second instance exits instead of announcing another process's dashboard); and the security fixes described in the private advisories
+
+**Background.** NiteWatch is the consumer Windows EDR-lite. What users download from threattape.com is v0.1.9-pre, built on 2026-11-13. Since then main has gained: a fix so that 'This is expected — always allow' really stops repeat alerts (#19); versioned ledger migrations, so an upgrade keeps old alerts (#23); a clean exit when the dashboard port is already taken (#37); and a newer Go toolchain. The live build is affected by issues described in the repo's private security advisories (drafts, visible to the repo owner only), and main is not. A release is the only way any of this reaches users, and it is Kevin's call because publishing edits the threattape site repo. The Linux half of the app was smoke-tested on 2026-12-15. The Windows-only parts (ETW capture, toast, quarantine, stop-program) have still never run on a real Windows host (#26).
+
+**Options**
+
+| Option | Pros | Cons | Effort |
+|---|---|---|---|
+| Publish 0.1.10-pre now | Users get every fix, including the security ones; Gate 6 can close | Windows-only code is still verified only by cross-compilation | hours |
+| Kevin runs it on his Windows machine first, then publish | Catches a Windows-only break before users do; about 30 minutes of Kevin's time | Users stay on the affected build until then | hours |
+| Wait for the Hyper-V VM (#26) and a full Windows smoke | Strongest evidence | Users stay on the affected build for an unknown time; the VM is not provisioned | weeks |
+
+**Recommendation.** Kevin installs main on his own Windows machine for about 30 minutes, then publishes 0.1.10-pre. The download carries fixes users need now, and a quick check on a real Windows host covers the one thing nothing here has tested.
 
 ### How should Keystone receive NiteWatch data, and should Keystone adopt NiteWatch's "Story" format as its own explanation format?
 
@@ -129,6 +172,10 @@ _Answered decisions, newest first. Kept rather than deleted: the record of what 
 
 
 ## Rotation History
+
+### 2026-12-15 — maintenance sweep (batches 3-4)
+
+Swept as part of the 2026-12-14/15 portfolio sweep: 4 PR(s) merged, QA + smoke + Gate 6 recorded gate by gate under **Gate status → 2026-12-15**. Report: `~/Projects/_archive/orchestrator-history/sweeps/2026-12-15.md`.
 
 > 🔵 **2026-11-13 (nitewatch — security fixes from the November code review; v0.1.9-pre built, not deployed).** Fixed R-01 (the dashboard page served the API token to any unauthenticated caller), R-02 (the elevated agent acted on alert/action rows from a user-writable database; undo could restore into System32 or write arbitrary Winlogon/IFEO values) and R-08 (GO-2026-6859) in **PR #13** (`1850b43`): token now delivered in the URL fragment of the link the agent opens, fresh per run, token file created with a SYSTEM+Administrators DACL; records sealed with HMAC-SHA256 under a key in an admin-only `HKLM\SOFTWARE\NiteWatch`, unsealed rows never acted on; undo bounded to the recorded path/value and content hash; go1.26.11. Tests reproducing each bug failed on the pre-fix code first. **Release:** PR #14 (`755c395`) → tag `v0.1.9-pre` → built twice from clean `git clone`s of the tag (a `git worktree` build carries **no** `vcs.*` stamp at all, so the in-app build line would lose its revision — use a clone or the main checkout), byte-identical `90c2b2f0…cc76c8`. ThreatTape PR #190 merged (exe, `.sha256`, page hash/build line/tag; the loopback bullet's "token stored owner-readable on disk" claim corrected; walkthrough reviewed, nothing version-specific). **Deployed the same evening** by the orchestrator after Kevin approved production deploys directly (a subagent's copy had been refused because relayed approval does not count): Gate 6 ✅ (see the gate table). The `*.bak-0.1.8-pre-20261113` backups had been left inside the web root, where the old vulnerable exe was publicly downloadable (HTTP 200); moved to `~/backups/nitewatch-0.1.8-pre-20261113/`, now 404. **Owed on a Windows VM (nothing below has executed on Windows):** the HKLM key creation and its DACL (elevated and unelevated fallback); the api-token file DACL (an unelevated prompt must be denied reading it and the HKLM key); that `rundll32 url.dll,FileProtocolHandler` passes the `#t=` fragment through to the browser; quarantine then Undo (restore copies verified bytes into a new file after a `GetFinalPathNameByHandle` real-path check while holding the folder open; confirm it succeeds normally and refuses through a junction); Run-key and Startup-folder removal then Undo; that 0.1.8-pre ledger rows show without action buttons. **Noted, out of scope:** IFEO autostart removal looks up a value named after the subkey instead of `Debugger`, so it appears unable to succeed; quarantine (execute) does not check whether the source folder is a junction.
 
