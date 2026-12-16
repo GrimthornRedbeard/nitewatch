@@ -81,6 +81,40 @@ _Assessed 2026-10-25 against v0.1.7-pre, then `main` after PR #9, then the publi
 
 _Each entry stands on its own: you should be able to answer it without opening another file or remembering an issue number._
 
+### Under GPL-3.0, may NiteWatch keep downloading and caching abuse.ch and Tor-exit threat feeds on users' PCs, or should it seek permission or drop feeds?
+
+- **Status:** open · **Added:** 2026-12-15 · **Reversible:** with effort
+- **Blocked:** Closing #30 ('Decide threat-feed licensing posture under GPL-3.0') and the roadmap's 'Threat-feed licensing resolved' item. Nothing in the code is blocked.
+
+**Background.** NiteWatch downloads three abuse.ch feeds (ThreatFox, Feodo, URLhaus) and a Tor exit-node list, and caches them on every user's PC to flag bad destinations. A 2026-07-26 memo for counsel (docs/feed-licensing.md) argued that caching on users' machines is redistribution, not just use, and that some of those sources forbid commercial use without written permission. Three days later NiteWatch became GPL-3.0-or-later, free for consumers, and the memo says its own conclusions need re-reading under that licence. No one has re-read it or decided anything since, so this sits as a standing risk. The feeds are what make the 'threat feed' alerts work: without them those drills are skipped.
+
+**Options**
+
+| Option | Pros | Cons | Effort |
+|---|---|---|---|
+| Keep shipping as-is (free GPL consumer product, non-commercial use) | No work; the alerts keep working | Relies on a reading of the providers' terms that counsel has not confirmed | hours |
+| Ask each provider for written permission, and keep the feeds meanwhile | Settles it properly; abuse.ch is generally permissive with non-commercial projects | Kevin's time for a few emails; replies may take weeks | days |
+| Keep only the sources whose terms clearly allow this; drop or gate the rest | No legal ambiguity | Weaker detection; code, drills and docs change | days |
+
+**Recommendation.** Ask for permission while continuing to ship. NiteWatch is free and non-commercial, which is the use these feeds are meant for, and a short email to abuse.ch turns an argued position into a written one.
+
+### Should each NiteWatch release tag get a GitHub Release, or should the download page stop implying they exist?
+
+- **Status:** open · **Added:** 2026-12-15 · **Reversible:** easily
+- **Blocked:** Closing #31 ('No GitHub Releases exist for any of the nine tags'); the release checklist for 0.1.10-pre
+
+**Background.** The repo has nine release tags (v0.1.0-pre to v0.1.9-pre) but no GitHub Releases, while the threattape.com download page says builds are 'tagged per release', so anyone who checks finds an empty Releases tab. For 0.1.8-pre Kevin chose to publish without GitHub Releases, which is why this is his call. Whatever is chosen should be applied before the next release (see the 0.1.10-pre decision) so the checklist covers it.
+
+**Options**
+
+| Option | Pros | Cons | Effort |
+|---|---|---|---|
+| A GitHub Release per tag, with notes, the SHA-256 and the binary (or a link to threattape.com) | Standard and verifiable; the hash sits next to the code | About an hour to backfill nine tags; one more step per release | hours |
+| Notes-only Releases (hash plus link, no binary) | Keeps threattape.com as the single download source | Two places to keep in step | hours |
+| Change the page wording; no Releases | Least work | Loses the public link between tag, notes and hash | hours |
+
+**Recommendation.** Notes-only Releases with the SHA-256 and a link to the threattape.com download. They give public, tag-anchored hashes without a second copy of the binary.
+
 ### Publish NiteWatch 0.1.10-pre now, from current main?
 
 - **Status:** open · **Added:** 2026-12-15 · **Reversible:** with effort
