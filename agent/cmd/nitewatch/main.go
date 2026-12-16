@@ -17,10 +17,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -258,6 +261,18 @@ func run(replayPath string, serve, open bool, dbPath string, opts collector.Opti
 			// test exercises the real rules rather than a copy of them.
 			WithSelfTest(eng, feeds).
 			WithShutdown(stop)
+		// Bind before announcing anything, and before the token
+		// file is touched (a failed second instance must not replace the running
+		// instance's stored token): if the port is taken (a second
+		// instance, or another program), the link below would lead to that
+		// other process, so this is fatal rather than a log line.
+		ln, err := srv.Listen()
+		if err != nil {
+			return fmt.Errorf("cannot start the dashboard on %s: %w\n"+
+				"NiteWatch may already be running, or another program is using that port. "+
+				"Close it and try again", srv.Addr(), err)
+		}
+		defer ln.Close()
 		tok, err := api.NewToken(baseDir())
 		switch {
 		case tok == nil:
@@ -276,7 +291,8 @@ func run(replayPath string, serve, open bool, dbPath string, opts collector.Opti
 		log.Printf("dashboard: http://%s (open it with the link printed to the console)", srv.Addr())
 		fmt.Fprintf(os.Stderr, "\nOpen the dashboard: %s\n\n", link)
 		go func() {
-			if err := srv.ListenAndServe(); err != nil {
+			// A clean shutdown closes the listener; that is not a fault.
+			if err := srv.Serve(ln); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, http.ErrServerClosed) {
 				log.Printf("server stopped: %v", err)
 			}
 		}()
