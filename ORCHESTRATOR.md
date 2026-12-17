@@ -81,77 +81,44 @@ _Assessed 2026-10-25 against v0.1.7-pre, then `main` after PR #9, then the publi
 
 _Each entry stands on its own: you should be able to answer it without opening another file or remembering an issue number._
 
-### Under GPL-3.0, may NiteWatch keep downloading and caching abuse.ch and Tor-exit threat feeds on users' PCs, or should it seek permission or drop feeds?
-
-- **Status:** open · **Added:** 2026-12-15 · **Reversible:** with effort
-- **Blocked:** Closing #30 ('Decide threat-feed licensing posture under GPL-3.0') and the roadmap's 'Threat-feed licensing resolved' item. Nothing in the code is blocked.
-
-**Background.** NiteWatch downloads three abuse.ch feeds (ThreatFox, Feodo, URLhaus) and a Tor exit-node list, and caches them on every user's PC to flag bad destinations. A 2026-07-26 memo for counsel (docs/feed-licensing.md) argued that caching on users' machines is redistribution, not just use, and that some of those sources forbid commercial use without written permission. Three days later NiteWatch became GPL-3.0-or-later, free for consumers, and the memo says its own conclusions need re-reading under that licence. No one has re-read it or decided anything since, so this sits as a standing risk. The feeds are what make the 'threat feed' alerts work: without them those drills are skipped.
-
-**Options**
-
-| Option | Pros | Cons | Effort |
-|---|---|---|---|
-| Keep shipping as-is (free GPL consumer product, non-commercial use) | No work; the alerts keep working | Relies on a reading of the providers' terms that counsel has not confirmed | hours |
-| Ask each provider for written permission, and keep the feeds meanwhile | Settles it properly; abuse.ch is generally permissive with non-commercial projects | Kevin's time for a few emails; replies may take weeks | days |
-| Keep only the sources whose terms clearly allow this; drop or gate the rest | No legal ambiguity | Weaker detection; code, drills and docs change | days |
-
-**Recommendation.** Ask for permission while continuing to ship. NiteWatch is free and non-commercial, which is the use these feeds are meant for, and a short email to abuse.ch turns an argued position into a written one.
-
-### Should each NiteWatch release tag get a GitHub Release, or should the download page stop implying they exist?
-
-- **Status:** open · **Added:** 2026-12-15 · **Reversible:** easily
-- **Blocked:** Closing #31 ('No GitHub Releases exist for any of the nine tags'); the release checklist for 0.1.10-pre
-
-**Background.** The repo has nine release tags (v0.1.0-pre to v0.1.9-pre) but no GitHub Releases, while the threattape.com download page says builds are 'tagged per release', so anyone who checks finds an empty Releases tab. For 0.1.8-pre Kevin chose to publish without GitHub Releases, which is why this is his call. Whatever is chosen should be applied before the next release (see the 0.1.10-pre decision) so the checklist covers it.
-
-**Options**
-
-| Option | Pros | Cons | Effort |
-|---|---|---|---|
-| A GitHub Release per tag, with notes, the SHA-256 and the binary (or a link to threattape.com) | Standard and verifiable; the hash sits next to the code | About an hour to backfill nine tags; one more step per release | hours |
-| Notes-only Releases (hash plus link, no binary) | Keeps threattape.com as the single download source | Two places to keep in step | hours |
-| Change the page wording; no Releases | Least work | Loses the public link between tag, notes and hash | hours |
-
-**Recommendation.** Notes-only Releases with the SHA-256 and a link to the threattape.com download. They give public, tag-anchored hashes without a second copy of the binary.
-
-### Publish NiteWatch 0.1.10-pre now, from current main?
-
-- **Status:** open · **Added:** 2026-12-15 · **Reversible:** with effort
-- **Blocked:** Gate 6 for #19 (always-allow now suppresses repeat alerts), #23 (ledger schema migrations) and #37 (second instance exits instead of announcing another process's dashboard); and the security fixes described in the private advisories
-
-**Background.** NiteWatch is the consumer Windows EDR-lite. What users download from threattape.com is v0.1.9-pre, built on 2026-11-13. Since then main has gained: a fix so that 'This is expected — always allow' really stops repeat alerts (#19); versioned ledger migrations, so an upgrade keeps old alerts (#23); a clean exit when the dashboard port is already taken (#37); and a newer Go toolchain. The live build is affected by issues described in the repo's private security advisories (drafts, visible to the repo owner only), and main is not. A release is the only way any of this reaches users, and it is Kevin's call because publishing edits the threattape site repo. The Linux half of the app was smoke-tested on 2026-12-15. The Windows-only parts (ETW capture, toast, quarantine, stop-program) have still never run on a real Windows host (#26).
-
-**Options**
-
-| Option | Pros | Cons | Effort |
-|---|---|---|---|
-| Publish 0.1.10-pre now | Users get every fix, including the security ones; Gate 6 can close | Windows-only code is still verified only by cross-compilation | hours |
-| Kevin runs it on his Windows machine first, then publish | Catches a Windows-only break before users do; about 30 minutes of Kevin's time | Users stay on the affected build until then | hours |
-| Wait for the Hyper-V VM (#26) and a full Windows smoke | Strongest evidence | Users stay on the affected build for an unknown time; the VM is not provisioned | weeks |
-
-**Recommendation.** Kevin installs main on his own Windows machine for about 30 minutes, then publishes 0.1.10-pre. The download carries fixes users need now, and a quick check on a real Windows host covers the one thing nothing here has tested.
-
-### How should Keystone receive NiteWatch data, and should Keystone adopt NiteWatch's "Story" format as its own explanation format?
-
-- **Status:** open · **Added:** 2026-10-25 · **Reversible:** easily
-- **Blocked:** nothing in NiteWatch. Decides the Keystone-side follow-up work.
-
-**Background.** Issue #7 (shipped 2026-10-25, PR #9) asked NiteWatch to export its per-machine cause-and-effect chains for Keystone and to standardise its "Story" — the explanation stored with each connection — as a format both products share. NiteWatch's side is done: a versioned Story (`nitewatch.story/v1`, documented in `docs/story-format.md`) that now records which event actually caused which, and an export command that writes a file Keystone's existing NiteWatch readers parse without change (verified by running Keystone's own code on it). Two things are Keystone's to decide. (1) **Delivery.** NiteWatch writes a file; it never sends anything itself, because "nothing leaves the machine on its own" is the product's central promise. Keystone's NiteWatch readers are parsers, and the one Keystone already wires to a live source fetches from a URL. Keystone does have a general endpoint for submitting observations (`POST /v1/observations`), so a small converter — or a Keystone-side "import this export" command — could carry the file in; neither exists yet. (2) **The shared format.** Keystone's ADR-0006 says it will emit the same Story shape for its own explanations, but nothing in Keystone implements it yet, and nothing reads the `stories` section of the export.
-
-**Options**
-
-| Option | Pros | Cons | Effort |
-|---|---|---|---|
-| File only: a small importer (Keystone command, or a script that runs the export through Keystone's readers and posts to `/v1/observations`); Keystone adopts `nitewatch.story/v1` as written | Keeps NiteWatch's privacy promise intact; format already exists and is tested | Manual step for each machine; fine for an assessment, poor for continuous monitoring | days, Keystone side |
-| NiteWatch serves an opt-in, token-protected feed on the local network | Continuous; matches Keystone's fetch model | Breaks the "nothing leaves on its own" promise for anyone who turns it on; a listening port on a consumer PC | days, plus a privacy-page rewrite |
-| Defer until Keystone needs live NiteWatch data | No work | Keystone's NiteWatch views keep running on sample data | none |
-
-**Recommendation.** File only, and have Keystone adopt `nitewatch.story/v1` as written (it can add optional fields without a version change). It fits engagement-style use — collect a machine's export during an assessment — which is how engagement-kit would use it, and it costs NiteWatch nothing it promised.
-
 ## Decisions Resolved
 
 _Answered decisions, newest first. Kept rather than deleted: the record of what was decided and why is the point._
+
+### Under GPL-3.0, may NiteWatch keep downloading and caching abuse.ch and Tor-exit threat feeds on users' PCs, or should it seek permission or drop feeds?
+
+- **Resolved 2026-12-17** by Kevin
+- **Decision:** Accepted the recommendation: Ask for permission while continuing to ship. NiteWatch is free and non-commercial, which is the use these feeds are meant for, and a short email to abuse.ch turns an argued position into a written one.
+- **Why:** Kevin accepted the recommendation as written (2026-12-17: "Accept all other recommendations"). The reasoning is the recommendation's, above.
+- **Kevin action:** Send abuse.ch a short permission email (the orchestrator can draft it).
+
+**Background.** NiteWatch downloads three abuse.ch feeds (ThreatFox, Feodo, URLhaus) and a Tor exit-node list, and caches them on every user's PC to flag bad destinations. A 2026-07-26 memo for counsel (docs/feed-licensing.md) argued that caching on users' machines is redistribution, not just use, and that some of those sources forbid commercial use without written permission. Three days later NiteWatch became GPL-3.0-or-later, free for consumers, and the memo says its own conclusions need re-reading under that licence. No one has re-read it or decided anything since, so this sits as a standing risk. The feeds are what make the 'threat feed' alerts work: without them those drills are skipped.
+
+### Should each NiteWatch release tag get a GitHub Release, or should the download page stop implying they exist?
+
+- **Resolved 2026-12-17** by Kevin
+- **Decision:** Accepted the recommendation: Notes-only Releases with the SHA-256 and a link to the threattape.com download. They give public, tag-anchored hashes without a second copy of the binary.
+- **Why:** Kevin accepted the recommendation as written (2026-12-17: "Accept all other recommendations"). The reasoning is the recommendation's, above.
+
+**Background.** The repo has nine release tags (v0.1.0-pre to v0.1.9-pre) but no GitHub Releases, while the threattape.com download page says builds are 'tagged per release', so anyone who checks finds an empty Releases tab. For 0.1.8-pre Kevin chose to publish without GitHub Releases, which is why this is his call. Whatever is chosen should be applied before the next release (see the 0.1.10-pre decision) so the checklist covers it.
+
+### Publish NiteWatch 0.1.10-pre now, from current main?
+
+- **Resolved 2026-12-17** by Kevin
+- **Decision:** Accepted the recommendation: Kevin installs main on his own Windows machine for about 30 minutes, then publishes 0.1.10-pre. The download carries fixes users need now, and a quick check on a real Windows host covers the one thing nothing here has tested.
+- **Why:** Kevin accepted the recommendation as written (2026-12-17: "Accept all other recommendations"). The reasoning is the recommendation's, above.
+- **Kevin action:** Install main on your own Windows machine for about 30 minutes, then say go; the orchestrator publishes 0.1.10-pre.
+
+**Background.** NiteWatch is the consumer Windows EDR-lite. What users download from threattape.com is v0.1.9-pre, built on 2026-11-13. Since then main has gained: a fix so that 'This is expected — always allow' really stops repeat alerts (#19); versioned ledger migrations, so an upgrade keeps old alerts (#23); a clean exit when the dashboard port is already taken (#37); and a newer Go toolchain. The live build is affected by issues described in the repo's private security advisories (drafts, visible to the repo owner only), and main is not. A release is the only way any of this reaches users, and it is Kevin's call because publishing edits the threattape site repo. The Linux half of the app was smoke-tested on 2026-12-15. The Windows-only parts (ETW capture, toast, quarantine, stop-program) have still never run on a real Windows host (#26).
+
+### How should Keystone receive NiteWatch data, and should Keystone adopt NiteWatch's "Story" format as its own explanation format?
+
+- **Resolved 2026-12-17** by Kevin
+- **Decision:** Accepted the recommendation: File only, and have Keystone adopt `nitewatch.story/v1` as written (it can add optional fields without a version change). It fits engagement-style use — collect a machine's export during an assessment — which is how engagement-kit would use it, and it costs NiteWatch nothing it promised.
+- **Why:** Kevin accepted the recommendation as written (2026-12-17: "Accept all other recommendations"). The reasoning is the recommendation's, above.
+
+**Background.** Issue #7 (shipped 2026-10-25, PR #9) asked NiteWatch to export its per-machine cause-and-effect chains for Keystone and to standardise its "Story" — the explanation stored with each connection — as a format both products share. NiteWatch's side is done: a versioned Story (`nitewatch.story/v1`, documented in `docs/story-format.md`) that now records which event actually caused which, and an export command that writes a file Keystone's existing NiteWatch readers parse without change (verified by running Keystone's own code on it). Two things are Keystone's to decide. (1) **Delivery.** NiteWatch writes a file; it never sends anything itself, because "nothing leaves the machine on its own" is the product's central promise. Keystone's NiteWatch readers are parsers, and the one Keystone already wires to a live source fetches from a URL. Keystone does have a general endpoint for submitting observations (`POST /v1/observations`), so a small converter — or a Keystone-side "import this export" command — could carry the file in; neither exists yet. (2) **The shared format.** Keystone's ADR-0006 says it will emit the same Story shape for its own explanations, but nothing in Keystone implements it yet, and nothing reads the `stories` section of the export.
+
 
 ### Should the November code review stay in nitewatch's public repo?
 
